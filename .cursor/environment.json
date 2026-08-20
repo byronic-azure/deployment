@@ -1,0 +1,10 @@
+{
+  "name": "Blast node deployment",
+  "install": "bash .cursor/install.sh",
+  "start": "bash .cursor/start.sh",
+  "ports": [
+    { "name": "blast-geth HTTP RPC", "port": 9545 },
+    { "name": "blast-geth WS RPC", "port": 9546 },
+    { "name": "op-node P2P", "port": 9003 }
+  ]
+}
