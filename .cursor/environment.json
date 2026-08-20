@@ -1,6 +1,9 @@
 {
   "name": "Blast node deployment",
   "install": "bash .cursor/install.sh",
+  "terminals": [
+    { "name": "dockerd", "command": "bash .cursor/run-dockerd.sh" }
+  ],
   "start": "bash .cursor/start.sh",
   "ports": [
     { "name": "blast-geth HTTP RPC", "port": 9545 },

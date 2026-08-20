@@ -1,36 +1,41 @@
 #!/usr/bin/env bash
-# Per-boot runtime setup: start the Docker daemon inside the Cloud Agent VM and
-# make custom bridge networks reachable. Must be idempotent and must return.
+# Per-boot reconciliation. The Docker daemon itself runs as the "dockerd"
+# terminal (see run-dockerd.sh); this script ensures custom bridge egress is
+# allowed, waits for the daemon socket, and makes it usable without sudo. It is
+# idempotent and returns. As a fallback (e.g. if the terminal did not launch),
+# it will start dockerd in the background itself.
 set -euo pipefail
 
-# The base VM ships an iptables-legacy FORWARD policy of DROP and only
-# masquerades the default docker0 subnet. Docker writes its real rules into the
-# nftables tables, so without this, containers on Compose-defined bridge
-# networks (e.g. blast-net) have no outbound connectivity. Reset the stale
-# legacy FORWARD policy so forwarded packets from custom bridges are allowed.
+# Reset the stale legacy FORWARD DROP policy so Compose custom bridge networks
+# have outbound connectivity (mirrors run-dockerd.sh; harmless if already set).
 sudo iptables-legacy -P FORWARD ACCEPT 2>/dev/null || true
 
-# Start dockerd if it is not already running (idempotent across restarts).
-if ! sudo docker info >/dev/null 2>&1; then
-  sudo rm -f /var/run/docker.pid
-  sudo nohup dockerd >/tmp/dockerd.log 2>&1 &
-fi
-
-# Wait for the daemon socket to become responsive.
-for i in $(seq 1 30); do
+# Give the dockerd terminal a chance to bring the daemon up.
+for _ in $(seq 1 15); do
   if sudo docker info >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
 
+# Fallback: start dockerd here if the terminal did not (idempotent).
 if ! sudo docker info >/dev/null 2>&1; then
-  echo "start.sh: dockerd failed to become ready; see /tmp/dockerd.log" >&2
-  tail -n 20 /tmp/dockerd.log >&2 || true
+  sudo rm -f /var/run/docker.pid
+  sudo nohup dockerd >/tmp/dockerd.log 2>&1 &
+  for _ in $(seq 1 30); do
+    if sudo docker info >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+fi
+
+if ! sudo docker info >/dev/null 2>&1; then
+  echo "start.sh: dockerd did not become ready; see the dockerd terminal or /tmp/dockerd.log" >&2
   exit 1
 fi
 
-# Let the agent user reach the socket without sudo in this session.
-sudo chmod 666 /var/run/docker.sock || true
+# Allow the agent user to use the Docker socket without sudo in this session.
+sudo chmod 666 /var/run/docker.sock 2>/dev/null || true
 
 echo "start.sh: Docker daemon ready ($(docker --version))."
